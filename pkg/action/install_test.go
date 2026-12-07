@@ -527,10 +527,12 @@ func TestInstallRelease_ClientSideValidationOnlyWithClientSideApply(t *testing.T
 	tests := []struct {
 		name                       string
 		serverSideApply            bool
+		disableOpenAPIValidation   bool
 		expectClientSideValidation bool
 	}{
 		{name: "server-side apply", serverSideApply: true, expectClientSideValidation: false},
 		{name: "client-side apply", serverSideApply: false, expectClientSideValidation: true},
+		{name: "client-side apply with OpenAPI validation disabled", serverSideApply: false, disableOpenAPIValidation: true, expectClientSideValidation: false},
 	}
 
 	for _, tt := range tests {
@@ -539,9 +541,10 @@ func TestInstallRelease_ClientSideValidationOnlyWithClientSideApply(t *testing.T
 			kubeClient := &validationRecordingKubeClient{FailingKubeClient: &kubefake.FailingKubeClient{Out: io.Discard}}
 			instAction.cfg.KubeClient = kubeClient
 			instAction.ServerSideApply = tt.serverSideApply
+			instAction.DisableOpenAPIValidation = tt.disableOpenAPIValidation
 			instAction.CreateNamespace = true
 
-			resi, err := instAction.Run(buildChart(), map[string]any{})
+			resi, err := instAction.Run(buildChart(withPreHook()), map[string]any{})
 			require.NoError(t, err)
 			res, err := releaserToV1Release(resi)
 			require.NoError(t, err)
@@ -549,7 +552,7 @@ func TestInstallRelease_ClientSideValidationOnlyWithClientSideApply(t *testing.T
 			var expectedValidatedManifests []string
 			if tt.expectClientSideValidation {
 				namespaceManifest := "apiVersion: v1\nkind: Namespace\nmetadata:\n  labels:\n    name: spaced\n  name: spaced\nspec: {}\nstatus: {}\n"
-				expectedValidatedManifests = []string{res.Manifest, namespaceManifest, manifestWithHook}
+				expectedValidatedManifests = []string{res.Manifest, namespaceManifest, manifestWithPreHook, manifestWithHook}
 			}
 			assert.Equal(t, expectedValidatedManifests, kubeClient.validatedManifests)
 		})

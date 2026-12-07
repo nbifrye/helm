@@ -85,6 +85,14 @@ metadata:
 data:
   name: value`
 
+var manifestWithPreHook = `kind: ConfigMap
+metadata:
+  name: test-pre-cm
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+data:
+  name: value`
+
 var manifestWithTestHook = `kind: Pod
   metadata:
 	name: finding-nemo,
@@ -242,6 +250,12 @@ func withSampleTemplates() chartOption {
 			{Name: "templates/partials/_planet", ModTime: modTime, Data: []byte(`{{define "_planet"}}Earth{{end}}`)},
 		}
 		opts.Templates = append(opts.Templates, sampleTemplates...)
+	}
+}
+
+func withPreHook() chartOption {
+	return func(opts *chartOptions) {
+		opts.Templates = append(opts.Templates, &common.File{Name: "templates/pre-hooks", ModTime: time.Now(), Data: []byte(manifestWithPreHook)})
 	}
 }
 
