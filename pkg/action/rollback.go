@@ -67,6 +67,8 @@ type Rollback struct {
 	MaxHistory      int // MaxHistory limits the maximum number of revisions saved per release
 	// Description is the description of this rollback operation
 	Description string
+
+	disableOpenAPIValidation bool
 }
 
 // NewRollback creates a new Rollback object with the given configuration.
@@ -250,7 +252,7 @@ func (r *Rollback) performRollback(currentRelease, targetRelease *release.Releas
 	// pre-rollback hooks
 
 	if !r.DisableHooks {
-		if err := r.cfg.execHook(targetRelease, release.HookPreRollback, r.WaitStrategy, r.WaitOptions, r.Timeout, serverSideApply, !serverSideApply); err != nil {
+		if err := r.cfg.execHook(targetRelease, release.HookPreRollback, r.WaitStrategy, r.WaitOptions, r.Timeout, serverSideApply, !r.disableOpenAPIValidation && !serverSideApply); err != nil {
 			return targetRelease, err
 		}
 	} else {
@@ -317,7 +319,7 @@ func (r *Rollback) performRollback(currentRelease, targetRelease *release.Releas
 
 	// post-rollback hooks
 	if !r.DisableHooks {
-		if err := r.cfg.execHook(targetRelease, release.HookPostRollback, r.WaitStrategy, r.WaitOptions, r.Timeout, serverSideApply, !serverSideApply); err != nil {
+		if err := r.cfg.execHook(targetRelease, release.HookPostRollback, r.WaitStrategy, r.WaitOptions, r.Timeout, serverSideApply, !r.disableOpenAPIValidation && !serverSideApply); err != nil {
 			return targetRelease, err
 		}
 	}

@@ -93,6 +93,14 @@ metadata:
 data:
   name: value`
 
+var manifestWithRollbackHook = `kind: ConfigMap
+metadata:
+  name: test-rollback-cm
+  annotations:
+    "helm.sh/hook": pre-rollback,post-rollback
+data:
+  name: value`
+
 var manifestWithTestHook = `kind: Pod
   metadata:
 	name: finding-nemo,
