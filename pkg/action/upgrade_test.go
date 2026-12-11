@@ -53,10 +53,12 @@ func TestUpgradeRelease_ClientSideValidationOnlyWithClientSideApply(t *testing.T
 	tests := []struct {
 		name                       string
 		serverSideApply            string
+		disableOpenAPIValidation   bool
 		expectClientSideValidation bool
 	}{
 		{name: "server-side apply", serverSideApply: "true", expectClientSideValidation: false},
 		{name: "client-side apply", serverSideApply: "false", expectClientSideValidation: true},
+		{name: "client-side apply with OpenAPI validation disabled", serverSideApply: "false", disableOpenAPIValidation: true, expectClientSideValidation: false},
 	}
 
 	for _, tt := range tests {
@@ -65,17 +67,18 @@ func TestUpgradeRelease_ClientSideValidationOnlyWithClientSideApply(t *testing.T
 			kubeClient := &validationRecordingKubeClient{FailingKubeClient: &kubefake.FailingKubeClient{Out: io.Discard}}
 			upAction.cfg.KubeClient = kubeClient
 			upAction.ServerSideApply = tt.serverSideApply
+			upAction.DisableOpenAPIValidation = tt.disableOpenAPIValidation
 			rel := releaseStub()
 			require.NoError(t, upAction.cfg.Releases.Create(rel))
 
-			resi, err := upAction.Run(rel.Name, buildChart(), map[string]any{})
+			resi, err := upAction.Run(rel.Name, buildChart(withPreHook()), map[string]any{})
 			require.NoError(t, err)
 			res, err := releaserToV1Release(resi)
 			require.NoError(t, err)
 
 			var expectedValidatedManifests []string
 			if tt.expectClientSideValidation {
-				expectedValidatedManifests = []string{res.Manifest, res.Manifest, manifestWithHook}
+				expectedValidatedManifests = []string{res.Manifest, res.Manifest, manifestWithPreHook, manifestWithHook}
 			}
 			assert.Equal(t, expectedValidatedManifests, kubeClient.validatedManifests)
 		})
@@ -243,6 +246,65 @@ func TestUpgradeRelease_RollbackOnFailure(t *testing.T) {
 		req.ErrorContains(err, "update fail")
 		is.ErrorContains(err, "an error occurred while rolling back the release")
 	})
+}
+
+type firstUpdateFailingKubeClient struct {
+	*validationRecordingKubeClient
+	updateErr error
+}
+
+func (c *firstUpdateFailingKubeClient) Update(original, target kube.ResourceList, options ...kube.ClientUpdateOption) (*kube.Result, error) {
+	if c.updateErr != nil {
+		err := c.updateErr
+		c.updateErr = nil
+		return &kube.Result{}, err
+	}
+	return c.validationRecordingKubeClient.Update(original, target, options...)
+}
+
+func TestUpgradeRelease_RollbackOnFailure_ClientSideValidation(t *testing.T) {
+	tests := []struct {
+		name                       string
+		disableOpenAPIValidation   bool
+		expectClientSideValidation bool
+	}{
+		{name: "OpenAPI validation enabled", disableOpenAPIValidation: false, expectClientSideValidation: true},
+		{name: "OpenAPI validation disabled", disableOpenAPIValidation: true, expectClientSideValidation: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			upAction := upgradeAction(t)
+			kubeClient := &firstUpdateFailingKubeClient{
+				validationRecordingKubeClient: &validationRecordingKubeClient{FailingKubeClient: &kubefake.FailingKubeClient{Out: io.Discard}},
+				updateErr:                     errors.New("update fail"),
+			}
+			upAction.cfg.KubeClient = kubeClient
+			upAction.ServerSideApply = "false"
+			upAction.DisableOpenAPIValidation = tt.disableOpenAPIValidation
+			upAction.RollbackOnFailure = true
+			rel := releaseStub()
+			rel.Hooks = append(rel.Hooks, &release.Hook{
+				Name:     "test-rollback-cm",
+				Kind:     "ConfigMap",
+				Path:     "test-rollback-cm",
+				Manifest: manifestWithRollbackHook,
+				Events:   []release.HookEvent{release.HookPreRollback, release.HookPostRollback},
+			})
+			require.NoError(t, upAction.cfg.Releases.Create(rel))
+
+			resi, err := upAction.Run(rel.Name, buildChart(), map[string]any{})
+			require.ErrorContains(t, err, "has been rolled back due to rollback-on-failure")
+			res, err := releaserToV1Release(resi)
+			require.NoError(t, err)
+
+			var expectedValidatedManifests []string
+			if tt.expectClientSideValidation {
+				expectedValidatedManifests = []string{res.Manifest, res.Manifest, manifestWithRollbackHook, manifestWithRollbackHook}
+			}
+			assert.Equal(t, expectedValidatedManifests, kubeClient.validatedManifests)
+		})
+	}
 }
 
 func TestUpgradeRelease_ReuseValues(t *testing.T) {

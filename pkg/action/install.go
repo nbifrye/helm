@@ -448,7 +448,7 @@ func (i *Install) RunWithContext(ctx context.Context, ch ci.Charter, vals map[st
 		if err != nil {
 			return nil, err
 		}
-		resourceList, err := i.cfg.KubeClient.Build(bytes.NewBuffer(buf), !i.ServerSideApply)
+		resourceList, err := i.cfg.KubeClient.Build(bytes.NewBuffer(buf), !i.DisableOpenAPIValidation && !i.ServerSideApply)
 		if err != nil {
 			return nil, err
 		}
@@ -513,7 +513,7 @@ func (i *Install) performInstall(rel *release.Release, toBeAdopted, resources ku
 	var err error
 	// pre-install hooks
 	if !i.DisableHooks {
-		if err := i.cfg.execHook(rel, release.HookPreInstall, i.WaitStrategy, i.WaitOptions, i.Timeout, i.ServerSideApply); err != nil {
+		if err := i.cfg.execHook(rel, release.HookPreInstall, i.WaitStrategy, i.WaitOptions, i.Timeout, i.ServerSideApply, !i.DisableOpenAPIValidation && !i.ServerSideApply); err != nil {
 			return rel, fmt.Errorf("failed pre-install: %w", err)
 		}
 	}
@@ -559,7 +559,7 @@ func (i *Install) performInstall(rel *release.Release, toBeAdopted, resources ku
 	}
 
 	if !i.DisableHooks {
-		if err := i.cfg.execHook(rel, release.HookPostInstall, i.WaitStrategy, i.WaitOptions, i.Timeout, i.ServerSideApply); err != nil {
+		if err := i.cfg.execHook(rel, release.HookPostInstall, i.WaitStrategy, i.WaitOptions, i.Timeout, i.ServerSideApply, !i.DisableOpenAPIValidation && !i.ServerSideApply); err != nil {
 			return rel, fmt.Errorf("failed post-install: %w", err)
 		}
 	}
